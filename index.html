@@ -2195,7 +2195,7 @@ for market in TARGET_MARKETS:
 
       } else if (state.outputTab === 'json') {
         const payload = {
-          platform: 'NanoDirector Global',
+          platform: 'BanaPost',
           model: 'gemini-nano-banana-3',
           market: state.market,
           styleId: state.selectedStyleId,
@@ -2376,7 +2376,7 @@ for market in TARGET_MARKETS:
         const cvObj = CIVI_PALETTES.find(c => c.id === state.selectedCiviId);
         const clObj = CLASSIC_POSTERS.find(c => c.id === state.selectedClassicId);
         const md = [
-          `# NanoDirector Global · 出海宣传材料制作方案`,
+          `# BanaPost · 出海宣传材料制作方案`,
           `- 模型：\`gemini-nano-banana-3\` | 目标市场：${getMarketLanguage(state.market)}`,
           `- 风格：${stObj?.name} (${stObj?.handle}) | CIVI：${cvObj?.name} (${state.brand.hexPrimary} / ${state.brand.hexAccent}) | 参考版式：${clObj?.name}`,
           `\n## 需求描述\n${state.brief}`,
@@ -2387,7 +2387,7 @@ for market in TARGET_MARKETS:
         const url = URL.createObjectURL(blob);
         const a = document.createElement('a');
         a.href = url;
-        a.download = `nanodirector_global_${state.market.toLowerCase()}.md`;
+        a.download = `banapost_${state.market.toLowerCase()}.md`;
         document.body.appendChild(a);
         a.click();
         document.body.removeChild(a);
