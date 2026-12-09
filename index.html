@@ -335,6 +335,22 @@
             </div>
           </div>
 
+          <!-- Optional Real Product Image Upload (sent as inlineData to Banana 3 API) -->
+          <div id="ref-upload-box" class="hidden rounded-xl border border-dashed border-blue-300 bg-blue-50/40 p-2.5 flex items-center justify-between gap-3">
+            <div class="flex items-center gap-2.5 min-w-0">
+              <img id="ref-upload-thumb" src="" alt="产品原图" class="hidden w-10 h-10 rounded-lg object-cover border border-blue-200 shrink-0" />
+              <div class="min-w-0">
+                <div id="ref-upload-label" class="text-[11px] font-bold text-blue-950 truncate">上传你的产品实拍/白底图（直连生图时自动融合）</div>
+                <div class="text-[10px] text-blue-700/80">支持 PNG/JPG，仅存于浏览器内存，不上传第三方</div>
+              </div>
+            </div>
+            <div class="flex items-center gap-1.5 shrink-0">
+              <label for="input-ref-file" class="cursor-pointer px-2.5 py-1 rounded-lg bg-blue-600 text-white text-[11px] font-semibold hover:bg-blue-700 transition">选择图片</label>
+              <input id="input-ref-file" type="file" accept="image/png,image/jpeg,image/webp" class="hidden" />
+              <button id="btn-clear-ref-file" type="button" class="hidden px-2 py-1 rounded-lg bg-white border border-blue-200 text-[11px] text-blue-700 hover:bg-blue-50">清除</button>
+            </div>
+          </div>
+
           <!-- Beginner Guided Quick Chips -->
           <div id="beginner-chips-wrap" class="space-y-1.5">
             <div class="text-[11px] font-medium text-zinc-500">点选出海灵感标签（自动匹配风格、平台与 Banana 3 技能）：</div>
@@ -598,6 +614,26 @@
           </div>
 
           <div id="cost-router-summary" class="p-3 rounded-xl bg-zinc-900 text-white text-xs space-y-1.5"></div>
+          <div class="flex flex-wrap items-center justify-between gap-2 pt-1 text-[11px] text-zinc-500">
+            <span id="monthly-spend-text">本月平台直连已消耗：$0.000 / $10.00（硬性熔断保护已开启）</span>
+            <button id="btn-reset-month-budget" type="button" class="text-[11px] font-semibold text-blue-600 hover:underline">重置本月额度</button>
+          </div>
+        </section>
+
+        <!-- Live Direct Generation Gallery (Powered by User's $10/mo Gemini API Key) -->
+        <section id="live-gallery-section" class="studio-card p-4 sm:p-5 space-y-3 hidden">
+          <div class="flex items-center justify-between gap-2">
+            <div>
+              <h2 class="text-sm font-bold text-zinc-900 flex items-center gap-2">
+                <i data-lucide="sparkles" class="w-4 h-4 text-amber-500"></i>
+                <span>Banana 3 实时直出画廊</span>
+                <span id="gallery-count-pill" class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-100 text-amber-900">0 张</span>
+              </h2>
+              <p class="text-[11px] text-zinc-500 mt-0.5">由你的 Gemini API Key 浏览器直连生成，已自动计入本月 $10 预算熔断账本</p>
+            </div>
+            <button id="btn-clear-gallery" type="button" class="px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-zinc-100 hover:bg-zinc-200 text-zinc-600 transition">清空画廊</button>
+          </div>
+          <div id="live-gallery-grid" class="grid grid-cols-1 sm:grid-cols-2 gap-3"></div>
         </section>
 
         <!-- Output Studio (Prompts / Batch Python SDK / JSON / QA Gate) -->
@@ -1027,9 +1063,14 @@
       budget: {
         flowCreditsLeft: 1000,
         apiDollarsLeft: 10.0,
+        monthlySpent: 0.0,
+        monthKey: '',
         useBatchHalfPrice: true,
         apiKey: ''
       },
+      refImage: null,       // { mimeType, base64, dataUrl, name }
+      generatedImages: [],  // [{ id, title, ratio, resolution, cost, dataUrl, timestamp }]
+      generatingPromptId: null,
       analysisSummary: {
         style: '奢品柔光静物 · Aesop 成分美学网格',
         matchedSkills: ['4大出海平台安全区适配', '03 有机植萃大地 CIVI', '实拍图融合防走样锁', '4K 超分 + 透明抠图'],
@@ -1494,6 +1535,8 @@ for market in TARGET_MARKETS:
       }`;
       badge.textContent = on ? '已开启融合锁' : '纯文生图';
       badge.className = `px-1.5 py-0.5 rounded text-[10px] font-bold ${on ? 'bg-blue-600 text-white' : 'bg-zinc-100 text-zinc-500'}`;
+      const upBox = document.getElementById('ref-upload-box');
+      if (upBox) upBox.classList.toggle('hidden', !on);
     }
 
     function renderQuickChips() {
@@ -2039,15 +2082,180 @@ for market in TARGET_MARKETS:
       `;
     }
 
+    function getCurrentMonthKey() {
+      const d = new Date();
+      return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
+    }
+
+    function saveBudgetToStorage() {
+      try {
+        localStorage.setItem('nd_flow_credits', String(state.budget.flowCreditsLeft));
+        localStorage.setItem('nd_api_budget', String(state.budget.apiDollarsLeft));
+        localStorage.setItem('nd_monthly_spent', String(state.budget.monthlySpent));
+        localStorage.setItem('nd_month_key', state.budget.monthKey);
+      } catch (e) {}
+    }
+
     function loadBudgetFromStorage() {
+      const curMonth = getCurrentMonthKey();
+      state.budget.monthKey = curMonth;
       try {
         const savedKey = localStorage.getItem('nd_gemini_api_key') || '';
-        const savedFlow = localStorage.getItem('nd_flow_credits');
-        const savedApi = localStorage.getItem('nd_api_budget');
+        const savedMonth = localStorage.getItem('nd_month_key');
         state.budget.apiKey = savedKey;
-        if (savedFlow !== null) state.budget.flowCreditsLeft = Number(savedFlow);
-        if (savedApi !== null) state.budget.apiDollarsLeft = Number(savedApi);
+        if (savedMonth && savedMonth !== curMonth) {
+          // New calendar month -> auto reset Google AI Pro allowances!
+          state.budget.flowCreditsLeft = 1000;
+          state.budget.apiDollarsLeft = 10.0;
+          state.budget.monthlySpent = 0.0;
+          saveBudgetToStorage();
+        } else {
+          const savedFlow = localStorage.getItem('nd_flow_credits');
+          const savedApi = localStorage.getItem('nd_api_budget');
+          const savedSpent = localStorage.getItem('nd_monthly_spent');
+          if (savedFlow !== null) state.budget.flowCreditsLeft = Number(savedFlow);
+          if (savedApi !== null) state.budget.apiDollarsLeft = Number(savedApi);
+          if (savedSpent !== null) state.budget.monthlySpent = Number(savedSpent);
+        }
       } catch (e) {}
+    }
+
+    function getRealtimeUnitCost(res) {
+      return { '1K': 0.0336, '2K': 0.0504, '4K_upscale': 0.1130, '8K_upscale': 0.3402 }[res] || 0.0504;
+    }
+
+    function getApiImageSize(res) {
+      return { '1K': '1K', '2K': '2K', '4K_upscale': '4K', '8K_upscale': '8K' }[res] || '2K';
+    }
+
+    async function generateDirectWithBanana3(promptObj) {
+      if (state.generatingPromptId) {
+        showToast('正在生成上一张图片，请稍候...');
+        return;
+      }
+      if (!state.budget.apiKey) {
+        document.getElementById('byok-modal').classList.remove('hidden');
+        document.getElementById('byok-modal').classList.add('flex');
+        showToast('请先填入你的 Gemini API Key（仅保存在本地浏览器）');
+        return;
+      }
+
+      const unitCost = getRealtimeUnitCost(state.banana3.resolution);
+      // HARD CIRCUIT BREAKER: Never exceed remaining $10 credit
+      if (unitCost > state.budget.apiDollarsLeft) {
+        showToast(`已触发 $10 预算熔断！剩余 $${state.budget.apiDollarsLeft.toFixed(3)} 不足本次 $${unitCost.toFixed(4)}，请复制去 Gemini Pro ($0) 生成。`);
+        return;
+      }
+
+      state.generatingPromptId = promptObj.id;
+      renderOutputsAndPreview();
+
+      try {
+        const parts = [{ text: promptObj.enPrompt }];
+        if (state.useRefProduct && state.refImage && state.refImage.base64) {
+          parts.push({
+            inlineData: {
+              mimeType: state.refImage.mimeType,
+              data: state.refImage.base64
+            }
+          });
+        }
+
+        const imageConfig = {
+          aspectRatio: promptObj.ratio || state.banana3.aspectRatio || '1:1',
+          imageSize: getApiImageSize(state.banana3.resolution)
+        };
+        if (state.banana3.transparentBg || (promptObj.format && promptObj.format.toLowerCase().includes('transparent'))) {
+          imageConfig.background = 'TRANSPARENT';
+        }
+
+        const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/gemini-nano-banana-3:generateContent?key=${encodeURIComponent(state.budget.apiKey)}`;
+        const resp = await fetch(endpoint, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            contents: [{ role: 'user', parts }],
+            generationConfig: {
+              responseModalities: ['TEXT', 'IMAGE'],
+              imageConfig
+            }
+          })
+        });
+
+        const data = await resp.json();
+        if (!resp.ok) {
+          const errMsg = data?.error?.message || `HTTP ${resp.status}`;
+          throw new Error(errMsg);
+        }
+
+        const candParts = data?.candidates?.[0]?.content?.parts || [];
+        const imgPart = candParts.find(p => !p.thought && (p.inlineData || p.inline_data));
+        if (!imgPart) {
+          throw new Error('接口已返回但未包含图片数据，请检查 Key 权限或稍后重试。');
+        }
+
+        const inlineObj = imgPart.inlineData || imgPart.inline_data;
+        const mime = inlineObj.mimeType || inlineObj.mime_type || 'image/png';
+        const dataUrl = `data:${mime};base64,${inlineObj.data}`;
+
+        // Deduct actual cost from remaining $10 credit
+        state.budget.apiDollarsLeft = Math.max(0, Number((state.budget.apiDollarsLeft - unitCost).toFixed(4)));
+        state.budget.monthlySpent = Number((state.budget.monthlySpent + unitCost).toFixed(4));
+        saveBudgetToStorage();
+
+        state.generatedImages.unshift({
+          id: 'gen-' + Date.now(),
+          title: promptObj.title,
+          ratio: imageConfig.aspectRatio,
+          resolution: imageConfig.imageSize,
+          cost: unitCost,
+          dataUrl,
+          mime
+        });
+
+        // Also show latest generated image in main preview stage!
+        state.previewImage = dataUrl;
+        showToast(`生图成功！已自动扣除 $${unitCost.toFixed(4)}，剩余 $${state.budget.apiDollarsLeft.toFixed(2)}`);
+      } catch (err) {
+        showToast(`直连生图失败：${err.message || '网络或 Key 错误'}`);
+      } finally {
+        state.generatingPromptId = null;
+        renderGallery();
+        renderOutputsAndPreview();
+      }
+    }
+
+    function renderGallery() {
+      const sec = document.getElementById('live-gallery-section');
+      const grid = document.getElementById('live-gallery-grid');
+      const pill = document.getElementById('gallery-count-pill');
+      if (!sec || !grid) return;
+
+      if (state.generatedImages.length === 0) {
+        sec.classList.add('hidden');
+        return;
+      }
+      sec.classList.remove('hidden');
+      pill.textContent = `${state.generatedImages.length} 张`;
+
+      grid.innerHTML = state.generatedImages.map((img, idx) => `
+        <div class="rounded-xl border border-zinc-200 bg-zinc-50/50 overflow-hidden flex flex-col">
+          <div class="relative bg-zinc-900/5 checkerboard flex items-center justify-center max-h-60 overflow-hidden">
+            <img src="${img.dataUrl}" alt="${escapeHtml(img.title)}" class="w-full h-56 object-contain" />
+            <span class="absolute top-2 left-2 px-2 py-0.5 rounded bg-zinc-900/80 text-amber-300 text-[10px] font-bold">${escapeHtml(img.resolution)} · ${escapeHtml(img.ratio)}</span>
+            <span class="absolute top-2 right-2 px-2 py-0.5 rounded bg-emerald-600/90 text-white text-[10px] font-mono font-bold">-$${img.cost.toFixed(4)}</span>
+          </div>
+          <div class="p-2.5 bg-white flex items-center justify-between gap-2">
+            <span class="text-xs font-bold text-zinc-900 truncate">${escapeHtml(img.title)}</span>
+            <a href="${img.dataUrl}" download="banapost_${idx + 1}_${img.resolution}.png"
+              class="shrink-0 inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-zinc-900 text-white text-[11px] font-semibold hover:bg-zinc-700 transition">
+              <i data-lucide="download" class="w-3 h-3"></i>
+              <span>下载</span>
+            </a>
+          </div>
+        </div>
+      `).join('');
+      if (window.lucide) lucide.createIcons();
     }
 
     function computeOptimalRoute(prompts) {
@@ -2099,6 +2307,8 @@ for market in TARGET_MARKETS:
 
       const statusOk = r.withinFlow && r.withinApi;
       const box = document.getElementById('cost-router-summary');
+      const spendEl = document.getElementById('monthly-spend-text');
+      if (spendEl) spendEl.textContent = `本月 (${state.budget.monthKey}) 直连已耗：$${state.budget.monthlySpent.toFixed(4)} · 剩余：$${state.budget.apiDollarsLeft.toFixed(2)} / $10.00（超额自动熔断）`;
       box.innerHTML = `
         <div class="flex flex-wrap items-center justify-between gap-2">
           <div class="flex items-center gap-2">
@@ -2170,9 +2380,24 @@ for market in TARGET_MARKETS:
               ${state.showBilingual ? `
                 <div class="text-[11px] text-zinc-600 leading-relaxed flex items-start gap-1.5">
                   <i data-lucide="info" class="w-3.5 h-3.5 text-amber-600 shrink-0 mt-0.5"></i>
-                  <span>${escapeHtml(p.zhNote)} · <span class="text-zinc-400">${escapeHtml(p.surface)}</span></span>
+                  <span>${escapeHtml(p.zhNote)}</span>
                 </div>
               ` : ''}
+              <div class="pt-2 border-t border-zinc-200/70 flex flex-wrap items-center gap-1.5">
+                <button type="button" data-gen-api="${idx}" ${state.generatingPromptId ? 'disabled' : ''}
+                  class="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-[11px] font-bold banana-gradient shadow-sm hover:brightness-95 disabled:opacity-50 transition">
+                  <i data-lucide="${state.generatingPromptId === p.id ? 'loader-2' : 'zap'}" class="w-3.5 h-3.5 ${state.generatingPromptId === p.id ? 'animate-spin' : ''}"></i>
+                  <span>${state.generatingPromptId === p.id ? '生图中...' : `API 直连生图 ($${getRealtimeUnitCost(state.banana3.resolution).toFixed(3)})`}</span>
+                </button>
+                <button type="button" data-open-gemini="${idx}"
+                  class="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-[11px] font-semibold bg-emerald-50 text-emerald-800 border border-emerald-200 hover:bg-emerald-100 transition">
+                  <span>复制去 Gemini Pro ($0)</span>
+                </button>
+                <button type="button" data-open-flow="${idx}"
+                  class="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-[11px] font-semibold bg-blue-50 text-blue-800 border border-blue-200 hover:bg-blue-100 transition">
+                  <span>复制去 Flow (1000积分)</span>
+                </button>
+              </div>
             </div>
           </div>
         `).join('');
@@ -2180,6 +2405,28 @@ for market in TARGET_MARKETS:
           btn.addEventListener('click', () => {
             const p = prompts[Number(btn.dataset.copyPrompt)];
             if (p) copyText(p.enPrompt, `已复制「${p.title}」指令`);
+          });
+        });
+        body.querySelectorAll('[data-gen-api]').forEach(btn => {
+          btn.addEventListener('click', () => {
+            const p = prompts[Number(btn.dataset.genApi)];
+            if (p) generateDirectWithBanana3(p);
+          });
+        });
+        body.querySelectorAll('[data-open-gemini]').forEach(btn => {
+          btn.addEventListener('click', () => {
+            const p = prompts[Number(btn.dataset.openGemini)];
+            if (!p) return;
+            copyText(p.enPrompt, '已复制指令！正在打开 Gemini Pro ($0)...');
+            window.open('https://gemini.google.com/app', '_blank', 'noopener');
+          });
+        });
+        body.querySelectorAll('[data-open-flow]').forEach(btn => {
+          btn.addEventListener('click', () => {
+            const p = prompts[Number(btn.dataset.openFlow)];
+            if (!p) return;
+            copyText(p.enPrompt, '已复制指令！正在打开 Google Flow...');
+            window.open('https://labs.google/fx/tools/flow', '_blank', 'noopener');
           });
         });
 
@@ -2436,6 +2683,47 @@ document.getElementById('chk-batch-half').addEventListener('change', e => {
         renderOutputsAndPreview();
         showToast(val ? 'API Key 已安全保存至本地浏览器' : '已清空 API Key');
       });
+      document.getElementById('input-ref-file').addEventListener('change', e => {
+        const file = e.target.files?.[0];
+        if (!file) return;
+        const reader = new FileReader();
+        reader.onload = () => {
+          const dataUrl = String(reader.result || '');
+          const base64 = dataUrl.split(',')[1] || '';
+          state.refImage = { mimeType: file.type || 'image/jpeg', base64, dataUrl, name: file.name };
+          const thumb = document.getElementById('ref-upload-thumb');
+          thumb.src = dataUrl;
+          thumb.classList.remove('hidden');
+          document.getElementById('ref-upload-label').textContent = `已加载原图：${file.name}`;
+          document.getElementById('btn-clear-ref-file').classList.remove('hidden');
+          state.previewImage = dataUrl;
+          renderPreview();
+          showToast('已加载产品原图，直连生图时将自动融合');
+        };
+        reader.readAsDataURL(file);
+      });
+      document.getElementById('btn-clear-ref-file').addEventListener('click', () => {
+        state.refImage = null;
+        document.getElementById('input-ref-file').value = '';
+        document.getElementById('ref-upload-thumb').classList.add('hidden');
+        document.getElementById('ref-upload-label').textContent = '上传你的产品实拍/白底图（直连生图时自动融合）';
+        document.getElementById('btn-clear-ref-file').classList.add('hidden');
+        showToast('已清除产品原图');
+      });
+      document.getElementById('btn-clear-gallery').addEventListener('click', () => {
+        state.generatedImages = [];
+        renderGallery();
+        showToast('已清空实时画廊');
+      });
+      document.getElementById('btn-reset-month-budget').addEventListener('click', () => {
+        state.budget.flowCreditsLeft = 1000;
+        state.budget.apiDollarsLeft = 10.0;
+        state.budget.monthlySpent = 0.0;
+        saveBudgetToStorage();
+        renderOutputsAndPreview();
+        showToast('已重置本月 1000 积分与 $10.00 预算');
+      });
+
       document.getElementById('btn-clear-byok').addEventListener('click', () => {
         state.budget.apiKey = '';
         document.getElementById('input-byok-key').value = '';
